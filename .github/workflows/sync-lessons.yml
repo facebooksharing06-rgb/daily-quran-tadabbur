@@ -1,0 +1,36 @@
+name: Daily Sync Quran Lessons
+
+on:
+  schedule:
+    - cron: '0 4 * * *' # Roz subah 9:00 AM PKT (04:00 UTC)
+  workflow_dispatch:    # Manual test ke liye
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Fetch latest lessons.json from Google Drive
+        run: |
+          FILE_ID=$(curl -fsSL "https://docs.google.com/spreadsheets/d/19U7R9m1-18UEgwmezU5mu2AbgjheD4In_VLZEI8Dfco/export?format=csv" | head -n 1 | cut -d',' -f1 | tr -d '\r\n"')
+          echo "Syncing Drive File ID: $FILE_ID"
+          curl -fsSL "https://drive.google.com/uc?export=download&id=${FILE_ID}" -o data/lessons_new.json
+          python3 -m json.tool data/lessons_new.json > /dev/null
+          mv data/lessons_new.json data/lessons.json
+
+      - name: Commit and push if updated
+        run: |
+          git config user.name "Quran Tadabbur Bot"
+          git config user.email "bot@users.noreply.github.com"
+          if ! git diff --quiet data/lessons.json; then
+            git add data/lessons.json
+            git commit -m "Auto-update daily Quran lessons"
+            git push
+          else
+            echo "No new lessons today."
+          fi

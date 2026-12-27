@@ -7,14 +7,21 @@
     maududi: 'مولانا ابو الاعلیٰ مودودی (تفہیم القرآن)',
     kanzul_iman: 'امام احمد رضا خان (کنز الایمان)'
   };
+  const SPEEDS = [0.9, 1.0, 1.15];
 
   let appData = null;
   let currentLessonIndex = 0;
   let activeTranslator = 'all';
-  let activeFilter = 'all'; // 'all' | 'unread' | 'saved' | 'surah:1' | 'para:1'
+  let drawerMode = 'surah';
+  let drawerQuery = '';
   let audio = new Audio();
   let audioQueue = [];
-  let isPlaying = false;
+  let isPlayingAudio = false;
+  let isPlayingTTS = false;
+  let fullPlaySequence = [];
+  let speechChunks = [];
+  let speechSessionId = 0;
+  let cachedVoices = [];
 
   const defaultState = {
     readLessons: [],
@@ -25,7 +32,8 @@
     streak: 0,
     lastReadDate: null,
     theme: 'light',
-    fontScale: 1
+    fontScale: 1,
+    speechRate: 1.0
   };
 
   let state = loadState();
@@ -73,9 +81,254 @@
     document.documentElement.style.setProperty('--urdu-size', `${(1.08 * scale).toFixed(2)}rem`);
   }
 
+  function applySpeedUI() {
+    const btn = document.getElementById('speedBtn');
+    if (btn) btn.textContent = `${state.speechRate || 1}x`;
+  }
+
   function getTodayLessonIndex() {
     const firstUnread = appData.lessons.findIndex((l) => !state.readLessons.includes(l.id));
     return firstUnread === -1 ? appData.lessons.length - 1 : firstUnread;
+  }
+
+  // --- Urdu TTS Helper (Chunked to avoid Chrome 15s cutoff bug) ---
+  function loadVoices() {
+    if (!('speechSynthesis' in window)) return;
+    cachedVoices = window.speechSynthesis.getVoices() || [];
+  }
+  if ('speechSynthesis' in window) {
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+  }
+
+  function pickUrduVoice() {
+    if (!cachedVoices.length && 'speechSynthesis' in window) {
+      cachedVoices = window.speechSynthesis.getVoices() || [];
+    }
+    const urPK = cachedVoices.find((v) => /ur[-_]?PK/i.test(v.lang));
+    if (urPK) return urPK;
+    const urAny = cachedVoices.find((v) => /^ur/i.test(v.lang) || /urdu/i.test(v.name));
+    if (urAny) return urAny;
+    const hiFallback = cachedVoices.find((v) => /^hi/i.test(v.lang));
+    return hiFallback || null;
+  }
+
+  function chunkUrduText(text) {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    const parts = clean.split(/(?<=[۔!?؟\.])/);
+    const out = [];
+    for (const p of parts) {
+      if (p.length <= 180) {
+        out.push(p);
+      } else {
+        const words = p.split(' ');
+        let buf = '';
+        for (const w of words) {
+          if ((buf + ' ' + w).length > 170) {
+            if (buf) out.push(buf.trim());
+            buf = w;
+          } else {
+            buf += (buf ? ' ' : '') + w;
+          }
+        }
+        if (buf) out.push(buf.trim());
+      }
+    }
+    return out;
+  }
+
+  function setNowPlaying(label) {
+    const bar = document.getElementById('nowPlayingBar');
+    const txt = document.getElementById('nowPlayingText');
+    const stopBtn = document.getElementById('stopAudioBtn');
+    if (label) {
+      txt.textContent = label;
+      bar.classList.add('active');
+      stopBtn.style.display = 'inline-flex';
+    } else {
+      bar.classList.remove('active');
+      stopBtn.style.display = 'none';
+    }
+  }
+
+  function clearSpeakingButtons() {
+    document.querySelectorAll('.btn-listen-sm.speaking').forEach((b) => b.classList.remove('speaking'));
+  }
+
+  function stopAllAudio() {
+    speechSessionId += 1;
+    isPlayingAudio = false;
+    isPlayingTTS = false;
+    audioQueue = [];
+    fullPlaySequence = [];
+    speechChunks = [];
+    audio.pause();
+    audio.currentTime = 0;
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    document.querySelectorAll('.ayah-block').forEach((el) => el.classList.remove('playing'));
+    document.getElementById('playAudioBtn').textContent = '▶ تلاوت سنیں';
+    document.getElementById('playFullLessonBtn').textContent = '🎧 پورا سبق سنیں (تلاوت ← عملی سبق)';
+    clearSpeakingButtons();
+    setNowPlaying('');
+  }
+
+  function speakUrdu(text, label, onDone) {
+    if (!('speechSynthesis' in window)) {
+      showToast('آپ کا براؤزر اردو آواز (TTS) سپورٹ نہیں کرتا۔');
+      if (onDone) onDone();
+      return;
+    }
+    const mySession = speechSessionId;
+    isPlayingTTS = true;
+    setNowPlaying(label);
+    speechChunks = chunkUrduText(text);
+    const voice = pickUrduVoice();
+
+    function nextChunk() {
+      if (mySession !== speechSessionId || !isPlayingTTS) return;
+      if (speechChunks.length === 0) {
+        isPlayingTTS = false;
+        if (onDone) onDone();
+        else stopAllAudio();
+        return;
+      }
+      const chunk = speechChunks.shift();
+      const u = new SpeechSynthesisUtterance(chunk);
+      u.lang = voice ? voice.lang : 'ur-PK';
+      if (voice) u.voice = voice;
+      u.rate = state.speechRate || 1.0;
+      u.onend = () => {
+        if (mySession === speechSessionId) nextChunk();
+      };
+      u.onerror = () => {
+        if (mySession === speechSessionId) nextChunk();
+      };
+      window.speechSynthesis.speak(u);
+    }
+
+    window.speechSynthesis.cancel();
+    nextChunk();
+  }
+
+  function getSectionSpeechText(lesson, sectionKey) {
+    if (sectionKey === 'translation') {
+      const trKey = activeTranslator === 'all' ? 'taqi_usmani' : activeTranslator;
+      const trName = TRANSLATOR_NAMES[trKey] || 'اردو ترجمہ';
+      return `${trName} کا ترجمہ۔ ${lesson.translations[trKey]}۔ لفظی فرق۔ ${lesson.linguistic_nuance}`;
+    }
+    if (sectionKey === 'tafseer') {
+      return lesson.tafseers.map((t) => `${t.scholar}۔ ${t.text}`).join('۔ ');
+    }
+    if (sectionKey === 'pov' && lesson.modern_pov) {
+      return `منفرد اور عصری زاویہ۔ ${lesson.modern_pov.angle_title}۔ ${lesson.modern_pov.perspective}`;
+    }
+    if (sectionKey === 'flow') {
+      return `ربطِ آیات۔ پچھلی آیات سے تعلق۔ ${lesson.connection_flow.previous}۔ اگلی آیات کی طرف رخ۔ ${lesson.connection_flow.next}`;
+    }
+    if (sectionKey === 'related') {
+      return lesson.related.map((r) => `متعلقہ ${r.type}، ${r.ref}۔ ${r.translation}۔ ${r.context}`).join('۔ ');
+    }
+    if (sectionKey === 'action' && lesson.practical_lesson) {
+      return `آج کا عملی سبق۔ ${lesson.practical_lesson.title}۔ ${lesson.practical_lesson.action_ur}`;
+    }
+    return '';
+  }
+
+  function playSectionSpeech(sectionKey, btnEl) {
+    const lesson = appData.lessons[currentLessonIndex];
+    if (!lesson) return;
+    const wasSpeakingThis = btnEl && btnEl.classList.contains('speaking');
+    stopAllAudio();
+    if (wasSpeakingThis) return;
+
+    const labels = {
+      translation: '🔊 سن رہے ہیں: اردو ترجمہ اور لفظی فرق',
+      tafseer: '🔊 سن رہے ہیں: تفصیلی تقابلی تفسیر',
+      pov: '🔊 سن رہے ہیں: منفرد / عصری زاویہ',
+      flow: '🔊 سن رہے ہیں: ربطِ آیات',
+      related: '🔊 سن رہے ہیں: متعلقہ آیات اور احادیث',
+      action: '🔊 سن رہے ہیں: آج کا عملی سبق'
+    };
+    const text = getSectionSpeechText(lesson, sectionKey);
+    if (!text) return;
+    if (btnEl) btnEl.classList.add('speaking');
+    speakUrdu(text, labels[sectionKey] || '🔊 سن رہے ہیں...', () => {
+      clearSpeakingButtons();
+      setNowPlaying('');
+    });
+  }
+
+  // Audio Recitation Queue (EveryAyah Mishary Alafasy)
+  function playTilawat(onComplete) {
+    const lesson = appData.lessons[currentLessonIndex];
+    const base = appData.app_meta.reciter_audio_base;
+    audioQueue = lesson.ayats.map((a, idx) => ({ url: base + a.audio, idx }));
+    isPlayingAudio = true;
+    document.getElementById('playAudioBtn').textContent = '🔊 تلاوت جاری ہے...';
+    setNowPlaying(`🔊 تلاوت: ${lesson.surah_name_ur} (${lesson.ayat_range}) — مشاری العفاسی`);
+    playNextInQueue(onComplete);
+  }
+
+  function playNextInQueue(onComplete) {
+    document.querySelectorAll('.ayah-block').forEach((el) => el.classList.remove('playing'));
+    if (!isPlayingAudio || audioQueue.length === 0) {
+      isPlayingAudio = false;
+      document.getElementById('playAudioBtn').textContent = '▶ تلاوت سنیں';
+      if (onComplete) onComplete();
+      else setNowPlaying('');
+      return;
+    }
+    const next = audioQueue.shift();
+    const block = document.getElementById(`ayah-block-${next.idx}`);
+    if (block) block.classList.add('playing');
+    audio.src = next.url;
+    audio.onended = () => playNextInQueue(onComplete);
+    audio.play().catch(() => {
+      showToast('تلاوت چلانے کے لیے انٹرنیٹ کنکشن چیک کریں۔');
+      if (onComplete) onComplete();
+      else stopAllAudio();
+    });
+  }
+
+  // Master Full-Lesson Sequential Mode: Tilawat -> Tarjuma -> Tafseer -> Modern POV -> Rabt -> Practical Action
+  function playFullLesson() {
+    const lesson = appData.lessons[currentLessonIndex];
+    if (!lesson) return;
+    stopAllAudio();
+    const mySession = speechSessionId;
+    document.getElementById('playFullLessonBtn').textContent = '🎧 پورا سبق جاری ہے...';
+
+    fullPlaySequence = [
+      { key: 'translation', label: '🎧 (2/6) اردو ترجمہ اور لفظی فرق' },
+      { key: 'tafseer', label: '🎧 (3/6) تفصیلی تقابلی تفسیر' },
+      { key: 'pov', label: '🎧 (4/6) منفرد / عصری زاویہ (Modern POV)' },
+      { key: 'flow', label: '🎧 (5/6) ربطِ آیات' },
+      { key: 'action', label: '🎧 (6/6) آج کا عملی سبق' }
+    ];
+
+    function runNextStep() {
+      if (mySession !== speechSessionId) return;
+      if (fullPlaySequence.length === 0) {
+        stopAllAudio();
+        showToast('ماشاءاللہ! پورا سبق آڈیو مکمل ہو گیا۔');
+        return;
+      }
+      const step = fullPlaySequence.shift();
+      const text = getSectionSpeechText(lesson, step.key);
+      if (!text) {
+        runNextStep();
+        return;
+      }
+      speakUrdu(text, step.label, runNextStep);
+    }
+
+    setNowPlaying(`🎧 (1/6) تلاوت: ${lesson.surah_name_ur} (${lesson.ayat_range})`);
+    playTilawat(() => {
+      if (mySession === speechSessionId) runNextStep();
+    });
   }
 
   function renderStats() {
@@ -98,105 +351,98 @@
       `آج کا سبق: ${todayLesson.surah_name_ur} (${todayLesson.ayat_range})`;
   }
 
-  function renderFilterBar() {
-    const bar = document.getElementById('filterBar');
-    bar.innerHTML = '';
-
-    const surahs = [];
-    const seenSurahs = new Set();
-    const paras = [];
-    const seenParas = new Set();
-
-    appData.lessons.forEach((l) => {
-      if (!seenSurahs.has(l.surah_number)) {
-        seenSurahs.add(l.surah_number);
-        surahs.push({ num: l.surah_number, name: l.surah_name_ur });
-      }
-      const pNum = l.para_number || 1;
-      if (!seenParas.has(pNum)) {
-        seenParas.add(pNum);
-        paras.push({ num: pNum, name: l.para_name_ur || `سپارہ ${pNum}` });
-      }
-    });
-
-    const unreadCount = appData.lessons.filter((l) => !state.readLessons.includes(l.id)).length;
-    const chips = [
-      { key: 'all', label: `سب (${appData.lessons.length})` },
-      { key: 'unread', label: `📌 باقی (${unreadCount})` },
-      { key: 'saved', label: `⭐ محفوظ (${state.bookmarks.length})` },
-      ...paras.map((p) => ({ key: `para:${p.num}`, label: `📕 ${p.name}` })),
-      ...surahs.map((s) => ({ key: `surah:${s.num}`, label: `📖 ${s.name}` }))
-    ];
-
-    chips.forEach((c) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'filter-chip' + (activeFilter === c.key ? ' active' : '');
-      btn.textContent = c.label;
-      btn.addEventListener('click', () => {
-        activeFilter = c.key;
-        renderFilterBar();
-        renderLessonNav();
-      });
-      bar.appendChild(btn);
-    });
+  function updateCompactNav() {
+    const prevBtn = document.getElementById('prevLessonTopBtn');
+    const nextBtn = document.getElementById('nextLessonTopBtn');
+    if (prevBtn) prevBtn.disabled = currentLessonIndex <= 0;
+    if (nextBtn) nextBtn.disabled = currentLessonIndex >= appData.lessons.length - 1;
   }
 
-  function getFilteredLessons() {
-    if (activeFilter === 'saved') {
-      return appData.lessons.filter((l) => state.bookmarks.includes(l.id));
-    }
-    if (activeFilter === 'unread') {
-      return appData.lessons.filter((l) => !state.readLessons.includes(l.id));
-    }
-    if (activeFilter.startsWith('surah:')) {
-      const num = Number(activeFilter.split(':')[1]);
-      return appData.lessons.filter((l) => l.surah_number === num);
-    }
-    if (activeFilter.startsWith('para:')) {
-      const num = Number(activeFilter.split(':')[1]);
-      return appData.lessons.filter((l) => (l.para_number || 1) === num);
-    }
-    return appData.lessons;
-  }
+  function renderIndexDrawer() {
+    const container = document.getElementById('drawerList');
+    if (!container || !appData) return;
+    container.innerHTML = '';
 
-  function renderLessonNav() {
-    const nav = document.getElementById('lessonNav');
-    nav.innerHTML = '';
     const todayIdx = getTodayLessonIndex();
-    const list = getFilteredLessons();
+    const q = drawerQuery.trim().toLowerCase();
 
-    if (list.length === 0) {
-      const empty = document.createElement('span');
+    let filtered = appData.lessons.filter((l) => {
+      if (drawerMode === 'unread' && state.readLessons.includes(l.id)) return false;
+      if (drawerMode === 'saved' && !state.bookmarks.includes(l.id)) return false;
+      if (!q) return true;
+      const hay = `${l.surah_name_ur} ${l.surah_name_en} ${l.para_name_ur || ''} ${l.ayat_range} ${l.theme_ur} سبق ${l.lesson_number}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('p');
       empty.className = 'section-sub';
-      empty.textContent = activeFilter === 'saved'
+      empty.style.padding = '16px 4px';
+      empty.textContent = drawerMode === 'saved'
         ? 'ابھی کوئی سبق محفوظ (بک مارک) نہیں کیا گیا۔'
-        : 'ماشاءاللہ! اس فلٹر میں کوئی باقی سبق نہیں۔';
-      nav.appendChild(empty);
+        : 'اس تلاش یا فلٹر میں کوئی سبق نہیں ملا۔';
+      container.appendChild(empty);
       return;
     }
 
-    list.forEach((lesson) => {
-      const idx = appData.lessons.findIndex((x) => x.id === lesson.id);
-      const btn = document.createElement('button');
-      btn.className = 'lesson-pill';
-      if (idx === currentLessonIndex) btn.classList.add('active');
-      if (idx === todayIdx) btn.classList.add('today-tag');
+    const groupByPara = drawerMode === 'para';
+    const groupsMap = new Map();
+    filtered.forEach((lesson) => {
+      const key = groupByPara ? `para-${lesson.para_number || 1}` : `surah-${lesson.surah_number}`;
+      const title = groupByPara
+        ? `📕 ${lesson.para_name_ur || 'سپارہ ' + (lesson.para_number || 1)}`
+        : `📖 ${lesson.surah_number}. ${lesson.surah_name_ur}`;
+      if (!groupsMap.has(key)) groupsMap.set(key, { title, items: [] });
+      groupsMap.get(key).items.push(lesson);
+    });
 
-      const isRead = state.readLessons.includes(lesson.id);
-      const star = state.bookmarks.includes(lesson.id) ? '⭐ ' : '';
-      const check = isRead ? '<span class="pill-check">✓</span> ' : '';
-      const todayBadge = idx === todayIdx ? ' • آج' : '';
-      btn.innerHTML = `${check}${star}${lesson.surah_name_ur} (${lesson.ayat_range})${todayBadge}`;
-      btn.addEventListener('click', () => {
-        stopAudio();
-        currentLessonIndex = idx;
-        renderLesson();
-        renderLessonNav();
+    const currentLesson = appData.lessons[currentLessonIndex];
+    groupsMap.forEach((group) => {
+      const wrap = document.createElement('div');
+      const containsCurrent = currentLesson && group.items.some((x) => x.id === currentLesson.id);
+      wrap.className = 'index-group' + (containsCurrent || q || groupsMap.size <= 2 ? ' open' : '');
+
+      const doneInGroup = group.items.filter((x) => state.readLessons.includes(x.id)).length;
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'index-group-head';
+      head.innerHTML = `<span>${group.title}</span><span class="index-group-meta">${doneInGroup}/${group.items.length} مکمل ▼</span>`;
+      head.addEventListener('click', () => wrap.classList.toggle('open'));
+
+      const listEl = document.createElement('div');
+      listEl.className = 'index-group-list';
+
+      group.items.forEach((lesson) => {
+        const idx = appData.lessons.findIndex((x) => x.id === lesson.id);
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'index-lesson-row' + (idx === currentLessonIndex ? ' active' : '');
+        const isRead = state.readLessons.includes(lesson.id);
+        const isStar = state.bookmarks.includes(lesson.id);
+        const todayTag = idx === todayIdx ? ' • آج' : '';
+        row.innerHTML = `
+          <span>${isRead ? '✓ ' : ''}${isStar ? '⭐ ' : ''}سبق ${lesson.lesson_number}: ${lesson.surah_name_ur} (آیات ${lesson.ayat_range})${todayTag}</span>
+          <span class="index-group-meta">${lesson.para_name_ur ? lesson.para_name_ur.split(' ')[0] + ' ' + (lesson.para_number || 1) : ''}</span>
+        `;
+        row.addEventListener('click', () => {
+          stopAllAudio();
+          currentLessonIndex = idx;
+          renderLesson();
+          updateCompactNav();
+          document.getElementById('indexDrawer').classList.remove('open');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        listEl.appendChild(row);
       });
-      nav.appendChild(btn);
+
+      wrap.appendChild(head);
+      wrap.appendChild(listEl);
+      container.appendChild(wrap);
     });
   }
+
+  function renderFilterBar() { renderIndexDrawer(); }
+  function renderLessonNav() { updateCompactNav(); renderIndexDrawer(); }
 
   function renderLesson() {
     const lesson = appData.lessons[currentLessonIndex];
@@ -209,7 +455,6 @@
     document.getElementById('paraBadge').textContent = lesson.para_name_ur || `سپارہ ${lesson.para_number || 1}`;
     document.getElementById('lessonBadge').textContent = `سبق ${lesson.lesson_number}`;
 
-    // Hook
     const hookCard = document.getElementById('hookCard');
     if (lesson.hook) {
       hookCard.style.display = 'block';
@@ -218,12 +463,9 @@
       hookCard.style.display = 'none';
     }
 
-    // Bookmark state
     const isBookmarked = state.bookmarks.includes(lesson.id);
-    const bmBtn = document.getElementById('bookmarkBtn');
-    bmBtn.textContent = isBookmarked ? '★ محفوظ شدہ' : '☆ محفوظ';
+    document.getElementById('bookmarkBtn').textContent = isBookmarked ? '★ محفوظ شدہ' : '☆ محفوظ';
 
-    // Ayats
     const ayatsEl = document.getElementById('ayatsContainer');
     ayatsEl.innerHTML = '';
     lesson.ayats.forEach((a, i) => {
@@ -234,7 +476,6 @@
       ayatsEl.appendChild(div);
     });
 
-    // Word-by-word
     const wbwGrid = document.getElementById('wbwGrid');
     const wbwDetail = document.getElementById('wbwDetailBox');
     wbwGrid.innerHTML = '';
@@ -253,12 +494,10 @@
       wbwGrid.appendChild(chip);
     });
 
-    // Translations
     renderTranslations(lesson);
     document.getElementById('nuanceBox').innerHTML =
       `<strong>💡 لفظی فرق (Key Nuance):</strong> ${lesson.linguistic_nuance}`;
 
-    // Tafseers Accordion
     const tafEl = document.getElementById('tafseerContainer');
     tafEl.innerHTML = '';
     lesson.tafseers.forEach((t, idx) => {
@@ -280,7 +519,6 @@
       tafEl.appendChild(item);
     });
 
-    // Modern & Unorthodox POV
     const povSec = document.getElementById('povSection');
     const povEl = document.getElementById('povContainer');
     if (lesson.modern_pov) {
@@ -297,7 +535,6 @@
       povSec.style.display = 'none';
     }
 
-    // Connection & Flow
     document.getElementById('flowContainer').innerHTML = `
       <div class="flow-box">
         <span class="flow-label">⬅ پچھلی آیات سے ربط</span>
@@ -309,7 +546,6 @@
       </div>
     `;
 
-    // Related Ayat & Ahadith
     const relEl = document.getElementById('relatedContainer');
     relEl.innerHTML = '';
     lesson.related.forEach((r) => {
@@ -325,7 +561,6 @@
       relEl.appendChild(box);
     });
 
-    // Practical Daily Action + Commit Toggle
     const actionSec = document.getElementById('actionSection');
     const actionEl = document.getElementById('actionContainer');
     if (lesson.practical_lesson) {
@@ -355,7 +590,6 @@
       actionSec.style.display = 'none';
     }
 
-    // 1-Tap Quick Tadabbur Quiz
     const quizSec = document.getElementById('quizSection');
     const quizEl = document.getElementById('quizContainer');
     if (lesson.quick_quiz) {
@@ -396,18 +630,14 @@
       quizSec.style.display = 'none';
     }
 
-    // Journal note
-    const noteEl = document.getElementById('journalInput');
-    noteEl.value = state.notes[lesson.id] || '';
+    document.getElementById('journalInput').value = state.notes[lesson.id] || '';
     document.getElementById('journalStatus').textContent = 'آپ کے فون میں محفوظ رہتا ہے';
 
-    // Read Today button
     const readBtn = document.getElementById('markReadBtn');
     const isRead = state.readLessons.includes(lesson.id);
     readBtn.classList.toggle('completed', isRead);
     readBtn.textContent = isRead ? '✓ مکمل شدہ (آج پڑھا گیا)' : '✓ آج کا سبق مکمل کیا';
 
-    // Next button visibility
     const nextBtn = document.getElementById('nextLessonBtn');
     nextBtn.style.display = currentLessonIndex < appData.lessons.length - 1 ? 'inline-flex' : 'none';
   }
@@ -427,46 +657,6 @@
     });
   }
 
-  // Audio Recitation Queue (EveryAyah Mishary Alafasy)
-  function playLessonAudio() {
-    const lesson = appData.lessons[currentLessonIndex];
-    const base = appData.app_meta.reciter_audio_base;
-    audioQueue = lesson.ayats.map((a, idx) => ({ url: base + a.audio, idx }));
-    isPlaying = true;
-    document.getElementById('playAudioBtn').textContent = '🔊 تلاوت جاری ہے...';
-    document.getElementById('stopAudioBtn').style.display = 'inline-flex';
-    playNextInQueue();
-  }
-
-  function playNextInQueue() {
-    document.querySelectorAll('.ayah-block').forEach((el) => el.classList.remove('playing'));
-    if (!isPlaying || audioQueue.length === 0) {
-      stopAudio();
-      return;
-    }
-    const next = audioQueue.shift();
-    const block = document.getElementById(`ayah-block-${next.idx}`);
-    if (block) block.classList.add('playing');
-    audio.src = next.url;
-    audio.play().catch(() => {
-      showToast('آڈیو چلانے کے لیے انٹرنیٹ کنکشن چیک کریں۔');
-      stopAudio();
-    });
-  }
-
-  function stopAudio() {
-    isPlaying = false;
-    audioQueue = [];
-    audio.pause();
-    audio.currentTime = 0;
-    document.querySelectorAll('.ayah-block').forEach((el) => el.classList.remove('playing'));
-    document.getElementById('playAudioBtn').textContent = '▶ تلاوت سنیں (مشاری العفاسی)';
-    document.getElementById('stopAudioBtn').style.display = 'none';
-  }
-
-  audio.addEventListener('ended', playNextInQueue);
-
-  // Mark Read & Streak
   function toggleReadLesson() {
     const lesson = appData.lessons[currentLessonIndex];
     const idx = state.readLessons.indexOf(lesson.id);
@@ -492,7 +682,6 @@
     renderLesson();
   }
 
-  // Share on WhatsApp
   function shareOnWhatsApp() {
     const lesson = appData.lessons[currentLessonIndex];
     const actionLine = lesson.practical_lesson ? `\n\n🧠 *آج کا عملی سبق:* ${lesson.practical_lesson.title}` : '';
@@ -500,7 +689,6 @@
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
   }
 
-  // Download Daily or Hourly Calendar Reminder (.ics)
   function downloadReminderICS(mode) {
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
@@ -578,12 +766,35 @@
       applyFontScale();
     });
 
-    document.getElementById('playAudioBtn').addEventListener('click', () => {
-      if (isPlaying) stopAudio();
-      else playLessonAudio();
+    document.getElementById('speedBtn').addEventListener('click', () => {
+      const idx = SPEEDS.indexOf(state.speechRate || 1.0);
+      state.speechRate = SPEEDS[(idx + 1) % SPEEDS.length];
+      saveState();
+      applySpeedUI();
+      showToast(`آواز کی رفتار: ${state.speechRate}x`);
     });
 
-    document.getElementById('stopAudioBtn').addEventListener('click', stopAudio);
+    document.getElementById('playAudioBtn').addEventListener('click', () => {
+      if (isPlayingAudio) stopAllAudio();
+      else {
+        stopAllAudio();
+        playTilawat();
+      }
+    });
+
+    document.getElementById('playFullLessonBtn').addEventListener('click', () => {
+      if (isPlayingAudio || isPlayingTTS) stopAllAudio();
+      else playFullLesson();
+    });
+
+    document.getElementById('stopAudioBtn').addEventListener('click', stopAllAudio);
+    document.getElementById('stopNowPlayingBtn').addEventListener('click', stopAllAudio);
+
+    document.querySelectorAll('[data-speak]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        playSectionSpeech(btn.dataset.speak, btn);
+      });
+    });
 
     document.getElementById('bookmarkBtn').addEventListener('click', () => {
       const lesson = appData.lessons[currentLessonIndex];
@@ -634,9 +845,59 @@
     document.getElementById('dlDailyIcsBtn').addEventListener('click', () => downloadReminderICS('daily'));
     document.getElementById('dlHourlyIcsBtn').addEventListener('click', () => downloadReminderICS('hourly'));
 
+    const drawer = document.getElementById('indexDrawer');
+    document.getElementById('openIndexBtn').addEventListener('click', () => {
+      renderIndexDrawer();
+      drawer.classList.add('open');
+    });
+    document.getElementById('closeIndexBtn').addEventListener('click', () => drawer.classList.remove('open'));
+    drawer.addEventListener('click', (e) => {
+      if (e.target === drawer) drawer.classList.remove('open');
+    });
+
+    document.getElementById('indexSearchInput').addEventListener('input', (e) => {
+      drawerQuery = e.target.value;
+      renderIndexDrawer();
+    });
+
+    document.getElementById('drawerTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.filter-chip');
+      if (!btn) return;
+      drawerMode = btn.dataset.mode;
+      document.querySelectorAll('#drawerTabs .filter-chip').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderIndexDrawer();
+    });
+
+    document.getElementById('jumpTodayBtn').addEventListener('click', () => {
+      stopAllAudio();
+      currentLessonIndex = getTodayLessonIndex();
+      renderLesson();
+      updateCompactNav();
+      showToast('آج کا سبق کھول دیا گیا۔');
+    });
+
+    document.getElementById('prevLessonTopBtn').addEventListener('click', () => {
+      if (currentLessonIndex > 0) {
+        stopAllAudio();
+        currentLessonIndex -= 1;
+        renderLesson();
+        updateCompactNav();
+      }
+    });
+
+    document.getElementById('nextLessonTopBtn').addEventListener('click', () => {
+      if (currentLessonIndex < appData.lessons.length - 1) {
+        stopAllAudio();
+        currentLessonIndex += 1;
+        renderLesson();
+        updateCompactNav();
+      }
+    });
+
     document.getElementById('nextLessonBtn').addEventListener('click', () => {
       if (currentLessonIndex < appData.lessons.length - 1) {
-        stopAudio();
+        stopAllAudio();
         currentLessonIndex += 1;
         renderLesson();
         renderLessonNav();
@@ -648,6 +909,7 @@
   async function init() {
     applyTheme();
     applyFontScale();
+    applySpeedUI();
     bindEvents();
 
     if ('serviceWorker' in navigator) {

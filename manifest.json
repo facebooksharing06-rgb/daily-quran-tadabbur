@@ -2,7 +2,7 @@
   "name": "Daily Quran Tadabbur — روزانہ تدبرِ قرآن",
   "short_name": "Quran Tadabbur",
   "description": "100% Free, Ad-Free Sadqah-e-Jariyah Daily Quran Study PWA with Word-by-Word Urdu, 4 Comparative Translations & 4 Tafseers.",
-  "start_url": "./index.html",
+  "start_url": "/",
   "display": "standalone",
   "background_color": "#FBF8F1",
   "theme_color": "#0F4C45",
@@ -21,5 +21,7 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
-  ]
+  ],
+  "id": "/",
+  "scope": "/"
 }

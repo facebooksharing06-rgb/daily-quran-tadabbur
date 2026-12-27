@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0F4C45" />
-  <meta name="description" content="100% Free, Ad-Free Sadqah-e-Jariyah Daily Quran Study PWA — Word-by-Word Urdu, 4 Comparative Translations, 4 Tafseers, Modern POV & Daily Action." />
+  <meta name="description" content="100% Free, Ad-Free Sadqah-e-Jariyah Daily Quran Study PWA — Word-by-Word Urdu, 4 Comparative Translations, 4 Tafseers, Modern POV, Daily Action & Full Audio Mode." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
@@ -49,11 +49,17 @@
       </div>
     </section>
 
-    <!-- Surah / Para / Saved / Unread Filter Bar -->
-    <div class="filter-bar" id="filterBar" aria-label="سورت اور سپارہ فلٹر"></div>
-
-    <!-- Sequential Lesson Navigation -->
-    <nav class="lesson-nav" id="lessonNav" aria-label="اسباق کی فہرست"></nav>
+    <!-- Scalable Compact Lesson Bar (works cleanly for 5 or 3,000+ lessons) -->
+    <nav class="compact-nav-bar" aria-label="اسباق نیویگیشن">
+      <div class="compact-nav-group">
+        <button id="openIndexBtn" class="btn-primary">📖 فہرستِ قرآن (سورت / سپارہ)</button>
+        <button id="jumpTodayBtn" class="btn-outline">🎯 آج کا سبق</button>
+      </div>
+      <div class="compact-nav-group">
+        <button id="prevLessonTopBtn" class="icon-btn" title="پچھلا سبق">→ پچھلا</button>
+        <button id="nextLessonTopBtn" class="icon-btn" title="اگلا سبق">اگلا ←</button>
+      </div>
+    </nav>
 
     <!-- Section 1: Arabic Header & Audio Recitation -->
     <section class="card hero-card" id="heroSection">
@@ -76,12 +82,19 @@
       </div>
 
       <div class="audio-controls">
-        <button id="playAudioBtn" class="btn-primary">▶ تلاوت سنیں (مشاری العفاسی)</button>
+        <button id="playAudioBtn" class="btn-primary">▶ تلاوت سنیں</button>
+        <button id="playFullLessonBtn" class="btn-gold">🎧 پورا سبق سنیں (تلاوت ← عملی سبق)</button>
         <button id="stopAudioBtn" class="btn-outline" style="display:none;">⏹ روکیں</button>
         <div class="font-controls">
+          <button id="speedBtn" class="audio-speed-btn en-font" title="آواز کی رفتار">1x</button>
           <button id="fontDownBtn" class="icon-btn en-font" title="فونٹ چھوٹا کریں">A-</button>
           <button id="fontUpBtn" class="icon-btn en-font" title="فونٹ بڑا کریں">A+</button>
         </div>
+      </div>
+
+      <div class="now-playing-bar" id="nowPlayingBar" role="status" aria-live="polite">
+        <span class="now-playing-text" id="nowPlayingText">🔊 چل رہا ہے...</span>
+        <button id="stopNowPlayingBtn" class="btn-listen-sm">⏹ بند کریں</button>
       </div>
 
       <div class="ayats-display" id="ayatsContainer"></div>
@@ -98,10 +111,12 @@
     </section>
 
     <!-- Section 3: Comparative Urdu Translations -->
-    <section class="card">
+    <section class="card" id="translationsSection">
       <div class="section-header">
         <h2 class="section-title">🔹 تقابلی ترجمہ (4 مترجمین)</h2>
-        <span class="section-sub">موازنہ کریں</span>
+        <div class="section-header-actions">
+          <button type="button" class="btn-listen-sm" data-speak="translation">🔊 ترجمہ سنیں</button>
+        </div>
       </div>
       <div class="tabs-row" id="translatorTabs">
         <button class="tab-pill active" data-tr="all">سب ایک ساتھ</button>
@@ -115,10 +130,12 @@
     </section>
 
     <!-- Section 4: Detailed Comparative Tafseer -->
-    <section class="card">
+    <section class="card" id="tafseerSection">
       <div class="section-header">
         <h2 class="section-title">🔸 تفصیلی تقابلی تفسیر</h2>
-        <span class="section-sub">کھولنے کے لیے کلک کریں</span>
+        <div class="section-header-actions">
+          <button type="button" class="btn-listen-sm" data-speak="tafseer">🔊 تفسیر سنیں</button>
+        </div>
       </div>
       <div id="tafseerContainer"></div>
     </section>
@@ -127,25 +144,31 @@
     <section class="card pov-card" id="povSection">
       <div class="section-header">
         <h2 class="section-title">🌌 منفرد / عصری زاویہ (Modern POV)</h2>
-        <span class="section-sub">مختلف اور گہری سوچ</span>
+        <div class="section-header-actions">
+          <button type="button" class="btn-listen-sm" data-speak="pov">🔊 عصری زاویہ سنیں</button>
+        </div>
       </div>
       <div id="povContainer"></div>
     </section>
 
     <!-- Section 6: Connection & Flow -->
-    <section class="card">
+    <section class="card" id="flowSection">
       <div class="section-header">
         <h2 class="section-title">🔗 ربطِ آیات (نظمِ قرآن)</h2>
-        <span class="section-sub">پچھلی اور اگلی آیات سے تعلق</span>
+        <div class="section-header-actions">
+          <button type="button" class="btn-listen-sm" data-speak="flow">🔊 ربطِ آیات سنیں</button>
+        </div>
       </div>
       <div class="flow-grid" id="flowContainer"></div>
     </section>
 
     <!-- Section 7: Related Ayat & Ahadith -->
-    <section class="card">
+    <section class="card" id="relatedSection">
       <div class="section-header">
         <h2 class="section-title">✨ متعلقہ آیات اور احادیث</h2>
-        <span class="section-sub">پسِ منظر اور تشریح</span>
+        <div class="section-header-actions">
+          <button type="button" class="btn-listen-sm" data-speak="related">🔊 احادیث سنیں</button>
+        </div>
       </div>
       <div id="relatedContainer"></div>
     </section>
@@ -154,7 +177,9 @@
     <section class="card action-card" id="actionSection">
       <div class="section-header">
         <h2 class="section-title">🧠 آج کا عملی سبق (1-Minute Action)</h2>
-        <span class="section-sub">زندگی میں نفاذ</span>
+        <div class="section-header-actions">
+          <button type="button" class="btn-listen-sm" data-speak="action">🔊 عملی سبق سنیں</button>
+        </div>
       </div>
       <div id="actionContainer"></div>
     </section>
@@ -183,10 +208,43 @@
       </div>
     </section>
 
-    <footer class="footer-note">
-      صدقہ جاریہ — 100% مفت، اشتہارات اور ٹریکنگ سے مکمل پاک • اپنے گھر والوں کے ساتھ شیئر کریں
+    <footer class="footer-card">
+      <p class="footer-dua">
+        🤲 نعوذ باللہ! اگر اس کاوش میں کہیں کوئی بشری غلطی یا کوتاہی رہ گئی ہو تو اللہ تعالیٰ ہمیں معاف فرمائے اور ہماری اصلاح فرمائے۔ آمین۔
+      </p>
+      <p class="footer-contact-label">
+        کسی بھی غلطی کی نشاندہی، تصحیح یا فیڈبیک کے لیے ہم سے رابطہ کریں:
+      </p>
+      <div class="footer-contact-links">
+        <a class="footer-link-btn en-font" href="mailto:hamzasiddiqui18181@gmail.com">✉️ hamzasiddiqui18181@gmail.com</a>
+        <a class="footer-link-btn en-font" href="https://wa.me/923473852789" target="_blank" rel="noopener">💬 WhatsApp: +92 347 3852789</a>
+      </div>
+      <p class="footer-sadqah">
+        صدقہ جاریہ — 100% مفت، اشتہارات اور ٹریکنگ سے مکمل پاک • اپنے گھر والوں کے ساتھ شیئر کریں
+      </p>
     </footer>
   </main>
+
+
+  <!-- Scalable Quran Index Drawer (Surah / Para / Unread / Saved + Search) -->
+  <div class="drawer-backdrop" id="indexDrawer" role="dialog" aria-modal="true" aria-labelledby="indexDrawerTitle">
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <h3 id="indexDrawerTitle">📖 فہرستِ قرآن و اسباق</h3>
+        <button id="closeIndexBtn" class="icon-btn" aria-label="بند کریں">✕</button>
+      </div>
+      <div class="drawer-controls">
+        <input id="indexSearchInput" type="search" class="drawer-search" placeholder="سورت، سپارہ یا آیت نمبر تلاش کریں..." />
+        <div class="drawer-tabs" id="drawerTabs">
+          <button type="button" class="filter-chip active" data-mode="surah">📖 سورت</button>
+          <button type="button" class="filter-chip" data-mode="para">📕 سپارہ</button>
+          <button type="button" class="filter-chip" data-mode="unread">📌 باقی</button>
+          <button type="button" class="filter-chip" data-mode="saved">⭐ محفوظ</button>
+        </div>
+      </div>
+      <div class="drawer-body" id="drawerList"></div>
+    </div>
+  </div>
 
   <!-- Reminder Choice Modal -->
   <div class="modal-backdrop" id="reminderModal" role="dialog" aria-modal="true" aria-labelledby="reminderModalTitle">

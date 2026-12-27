@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0F4C45" />
+  <meta name="description" content="100% Free, Ad-Free Sadqah-e-Jariyah Daily Quran Study PWA — Word-by-Word Urdu, 4 Comparative Translations, 4 Tafseers, Modern POV & Daily Action." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <title>Daily Quran Tadabbur — روزانہ تدبرِ قرآن</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">☪</div>
+        <div>
+          <div class="brand-title">روزانہ تدبرِ قرآن</div>
+          <div class="brand-sub en-font">Daily Quran Tadabbur • Sadqah-e-Jariyah</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="reminderBtn" class="icon-btn" title="یاددہانی کا الارم سیٹ کریں">🔔 الارم</button>
+        <button id="themeBtn" class="icon-btn" title="نائٹ موڈ بدلیں">🌙</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Reading Streak & Progress -->
+    <section class="stats-strip" aria-label="پڑھائی کی پیش رفت">
+      <div class="stats-row">
+        <div class="stat-badges">
+          <span class="badge badge-gold" id="streakBadge">🔥 0 دن تسلسل</span>
+          <span class="badge badge-emerald" id="ayatCountBadge">📖 0 / 6,236 آیات</span>
+          <span class="badge badge-emerald" id="lessonProgressBadge">📚 0 / 5 اسباق</span>
+        </div>
+        <span class="section-sub" id="todayHint">آج کا سبق</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill" style="width: 0%;"></div>
+      </div>
+    </section>
+
+    <!-- Surah / Para / Saved / Unread Filter Bar -->
+    <div class="filter-bar" id="filterBar" aria-label="سورت اور سپارہ فلٹر"></div>
+
+    <!-- Sequential Lesson Navigation -->
+    <nav class="lesson-nav" id="lessonNav" aria-label="اسباق کی فہرست"></nav>
+
+    <!-- Section 1: Arabic Header & Audio Recitation -->
+    <section class="card hero-card" id="heroSection">
+      <div class="hero-meta">
+        <div>
+          <h1 class="surah-heading" id="surahTitle">سورۃ الفاتحہ</h1>
+          <p class="surah-theme" id="surahTheme"></p>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <span class="badge badge-emerald" id="paraBadge">سپارہ 1</span>
+          <span class="badge badge-gold" id="lessonBadge">سبق 1</span>
+          <button id="bookmarkBtn" class="icon-btn" aria-label="بک مارک کریں">☆ محفوظ</button>
+        </div>
+      </div>
+
+      <!-- Engaging Hook Banner -->
+      <div class="hook-card" id="hookCard">
+        <span class="hook-label">⚡ حیران کن نکتہ (آج کی جھلک)</span>
+        <p class="hook-text" id="hookText"></p>
+      </div>
+
+      <div class="audio-controls">
+        <button id="playAudioBtn" class="btn-primary">▶ تلاوت سنیں (مشاری العفاسی)</button>
+        <button id="stopAudioBtn" class="btn-outline" style="display:none;">⏹ روکیں</button>
+        <div class="font-controls">
+          <button id="fontDownBtn" class="icon-btn en-font" title="فونٹ چھوٹا کریں">A-</button>
+          <button id="fontUpBtn" class="icon-btn en-font" title="فونٹ بڑا کریں">A+</button>
+        </div>
+      </div>
+
+      <div class="ayats-display" id="ayatsContainer"></div>
+    </section>
+
+    <!-- Section 2: Word-by-Word Arabic to Urdu -->
+    <section class="card">
+      <div class="section-header">
+        <h2 class="section-title">🔤 لفظ بلفظ عربی تا اردو</h2>
+        <span class="section-sub">لفظ پر ٹیپ کر کے باریکی دیکھیں</span>
+      </div>
+      <div class="wbw-grid" id="wbwGrid"></div>
+      <div class="wbw-detail-box" id="wbwDetailBox" style="display:none;"></div>
+    </section>
+
+    <!-- Section 3: Comparative Urdu Translations -->
+    <section class="card">
+      <div class="section-header">
+        <h2 class="section-title">🔹 تقابلی ترجمہ (4 مترجمین)</h2>
+        <span class="section-sub">موازنہ کریں</span>
+      </div>
+      <div class="tabs-row" id="translatorTabs">
+        <button class="tab-pill active" data-tr="all">سب ایک ساتھ</button>
+        <button class="tab-pill" data-tr="jalandhri">مولانا جالندھری</button>
+        <button class="tab-pill" data-tr="taqi_usmani">مفتی تقی عثمانی</button>
+        <button class="tab-pill" data-tr="maududi">مولانا مودودی</button>
+        <button class="tab-pill" data-tr="kanzul_iman">کنز الایمان</button>
+      </div>
+      <div id="translationsContainer"></div>
+      <div class="nuance-box" id="nuanceBox"></div>
+    </section>
+
+    <!-- Section 4: Detailed Comparative Tafseer -->
+    <section class="card">
+      <div class="section-header">
+        <h2 class="section-title">🔸 تفصیلی تقابلی تفسیر</h2>
+        <span class="section-sub">کھولنے کے لیے کلک کریں</span>
+      </div>
+      <div id="tafseerContainer"></div>
+    </section>
+
+    <!-- Section 5: Modern & Unorthodox POV -->
+    <section class="card pov-card" id="povSection">
+      <div class="section-header">
+        <h2 class="section-title">🌌 منفرد / عصری زاویہ (Modern POV)</h2>
+        <span class="section-sub">مختلف اور گہری سوچ</span>
+      </div>
+      <div id="povContainer"></div>
+    </section>
+
+    <!-- Section 6: Connection & Flow -->
+    <section class="card">
+      <div class="section-header">
+        <h2 class="section-title">🔗 ربطِ آیات (نظمِ قرآن)</h2>
+        <span class="section-sub">پچھلی اور اگلی آیات سے تعلق</span>
+      </div>
+      <div class="flow-grid" id="flowContainer"></div>
+    </section>
+
+    <!-- Section 7: Related Ayat & Ahadith -->
+    <section class="card">
+      <div class="section-header">
+        <h2 class="section-title">✨ متعلقہ آیات اور احادیث</h2>
+        <span class="section-sub">پسِ منظر اور تشریح</span>
+      </div>
+      <div id="relatedContainer"></div>
+    </section>
+
+    <!-- Section 8: Practical Daily Action -->
+    <section class="card action-card" id="actionSection">
+      <div class="section-header">
+        <h2 class="section-title">🧠 آج کا عملی سبق (1-Minute Action)</h2>
+        <span class="section-sub">زندگی میں نفاذ</span>
+      </div>
+      <div id="actionContainer"></div>
+    </section>
+
+    <!-- Section 9: 1-Tap Quick Tadabbur Quiz -->
+    <section class="card" id="quizSection">
+      <div class="section-header">
+        <h2 class="section-title">🎯 فوری تدبر چیک (1-Tap Quiz)</h2>
+        <span class="section-sub">اپنی سمجھ آزمائیں</span>
+      </div>
+      <div id="quizContainer"></div>
+    </section>
+
+    <!-- Private Family Reflection & Actions -->
+    <section class="card">
+      <div class="section-header">
+        <h2 class="section-title">✍️ میرا تدبر اور نوٹ</h2>
+        <span class="section-sub" id="journalStatus">آپ کے فون میں محفوظ رہتا ہے</span>
+      </div>
+      <textarea id="journalInput" class="journal-area" placeholder="آج کی آیات سے آپ نے کیا سیکھا یا کون سی بات دل کو لگی؟ یہاں لکھیں..."></textarea>
+
+      <div class="action-bar">
+        <button id="markReadBtn" class="btn-primary btn-read-done">✓ آج کا سبق مکمل کیا</button>
+        <button id="whatsappBtn" class="btn-whatsapp">📲 واٹس ایپ پر شیئر کریں</button>
+        <button id="nextLessonBtn" class="btn-gold">اگلا سبق ←</button>
+      </div>
+    </section>
+
+    <footer class="footer-note">
+      صدقہ جاریہ — 100% مفت، اشتہارات اور ٹریکنگ سے مکمل پاک • اپنے گھر والوں کے ساتھ شیئر کریں
+    </footer>
+  </main>
+
+  <!-- Reminder Choice Modal -->
+  <div class="modal-backdrop" id="reminderModal" role="dialog" aria-modal="true" aria-labelledby="reminderModalTitle">
+    <div class="modal-card">
+      <h3 id="reminderModalTitle" style="margin-top:0;">🔔 قرآن تدبر یاددہانی (الارم)</h3>
+      <p style="font-size:0.95rem; line-height:1.9; color:var(--text-muted);">
+        چونکہ یہ 100% مفت اور لاگ اِن کے بغیر ایپ ہے، اپنے فون کے کیلنڈر میں الارم شامل کر لیں تاکہ روزانہ وقت پر گھنٹی بجے:
+      </p>
+      <div class="modal-actions">
+        <button id="dlDailyIcsBtn" class="btn-primary">📅 روزانہ 1 بار یاددہانی (صبح 9:00 بجے)</button>
+        <button id="dlHourlyIcsBtn" class="btn-gold">⏰ ہر گھنٹے یاددہانی (10 AM تا 10 PM)</button>
+        <button id="closeReminderModalBtn" class="btn-outline">بند کریں</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -7,7 +7,6 @@
     maududi: 'مولانا ابو الاعلیٰ مودودی (تفہیم القرآن)',
     kanzul_iman: 'امام احمد رضا خان (کنز الایمان)'
   };
-  const SPEEDS = [0.9, 1.0, 1.15];
 
   let appData = null;
   let currentLessonIndex = 0;
@@ -17,11 +16,6 @@
   let audio = new Audio();
   let audioQueue = [];
   let isPlayingAudio = false;
-  let isPlayingTTS = false;
-  let fullPlaySequence = [];
-  let speechChunks = [];
-  let speechSessionId = 0;
-  let cachedVoices = [];
 
   const defaultState = {
     readLessons: [],
@@ -32,8 +26,7 @@
     streak: 0,
     lastReadDate: null,
     theme: 'light',
-    fontScale: 1,
-    speechRate: 1.0
+    fontScale: 1
   };
 
   let state = loadState();
@@ -81,253 +74,46 @@
     document.documentElement.style.setProperty('--urdu-size', `${(1.08 * scale).toFixed(2)}rem`);
   }
 
-  function applySpeedUI() {
-    const btn = document.getElementById('speedBtn');
-    if (btn) btn.textContent = `${state.speechRate || 1}x`;
-  }
-
   function getTodayLessonIndex() {
     const firstUnread = appData.lessons.findIndex((l) => !state.readLessons.includes(l.id));
     return firstUnread === -1 ? appData.lessons.length - 1 : firstUnread;
   }
 
-  // --- Urdu TTS Helper (Chunked to avoid Chrome 15s cutoff bug) ---
-  function loadVoices() {
-    if (!('speechSynthesis' in window)) return;
-    cachedVoices = window.speechSynthesis.getVoices() || [];
-  }
-  if ('speechSynthesis' in window) {
-    loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
-  }
-
-  function pickUrduVoice() {
-    if (!cachedVoices.length && 'speechSynthesis' in window) {
-      cachedVoices = window.speechSynthesis.getVoices() || [];
-    }
-    const urPK = cachedVoices.find((v) => /ur[-_]?PK/i.test(v.lang));
-    if (urPK) return urPK;
-    const urAny = cachedVoices.find((v) => /^ur/i.test(v.lang) || /urdu/i.test(v.name));
-    if (urAny) return urAny;
-    const hiFallback = cachedVoices.find((v) => /^hi/i.test(v.lang));
-    return hiFallback || null;
-  }
-
-  function chunkUrduText(text) {
-    const clean = String(text || '').replace(/\s+/g, ' ').trim();
-    if (!clean) return [];
-    const parts = clean.split(/(?<=[۔!?؟\.])/);
-    const out = [];
-    for (const p of parts) {
-      if (p.length <= 180) {
-        out.push(p);
-      } else {
-        const words = p.split(' ');
-        let buf = '';
-        for (const w of words) {
-          if ((buf + ' ' + w).length > 170) {
-            if (buf) out.push(buf.trim());
-            buf = w;
-          } else {
-            buf += (buf ? ' ' : '') + w;
-          }
-        }
-        if (buf) out.push(buf.trim());
-      }
-    }
-    return out;
-  }
-
-  function setNowPlaying(label) {
-    const bar = document.getElementById('nowPlayingBar');
-    const txt = document.getElementById('nowPlayingText');
-    const stopBtn = document.getElementById('stopAudioBtn');
-    if (label) {
-      txt.textContent = label;
-      bar.classList.add('active');
-      stopBtn.style.display = 'inline-flex';
-    } else {
-      bar.classList.remove('active');
-      stopBtn.style.display = 'none';
-    }
-  }
-
-  function clearSpeakingButtons() {
-    document.querySelectorAll('.btn-listen-sm.speaking').forEach((b) => b.classList.remove('speaking'));
-  }
-
-  function stopAllAudio() {
-    speechSessionId += 1;
+  // --- Arabic Tilawat (EveryAyah Mishary Alafasy) ---
+  function stopAudio() {
     isPlayingAudio = false;
-    isPlayingTTS = false;
     audioQueue = [];
-    fullPlaySequence = [];
-    speechChunks = [];
     audio.pause();
     audio.currentTime = 0;
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
     document.querySelectorAll('.ayah-block').forEach((el) => el.classList.remove('playing'));
-    document.getElementById('playAudioBtn').textContent = '▶ تلاوت سنیں';
-    document.getElementById('playFullLessonBtn').textContent = '🎧 پورا سبق سنیں (تلاوت ← عملی سبق)';
-    clearSpeakingButtons();
-    setNowPlaying('');
+    document.getElementById('playAudioBtn').textContent = '▶ تلاوت سنیں (مشاری العفاسی)';
+    document.getElementById('stopAudioBtn').style.display = 'none';
   }
 
-  function speakUrdu(text, label, onDone) {
-    if (!('speechSynthesis' in window)) {
-      showToast('آپ کا براؤزر اردو آواز (TTS) سپورٹ نہیں کرتا۔');
-      if (onDone) onDone();
-      return;
-    }
-    const mySession = speechSessionId;
-    isPlayingTTS = true;
-    setNowPlaying(label);
-    speechChunks = chunkUrduText(text);
-    const voice = pickUrduVoice();
-
-    function nextChunk() {
-      if (mySession !== speechSessionId || !isPlayingTTS) return;
-      if (speechChunks.length === 0) {
-        isPlayingTTS = false;
-        if (onDone) onDone();
-        else stopAllAudio();
-        return;
-      }
-      const chunk = speechChunks.shift();
-      const u = new SpeechSynthesisUtterance(chunk);
-      u.lang = voice ? voice.lang : 'ur-PK';
-      if (voice) u.voice = voice;
-      u.rate = state.speechRate || 1.0;
-      u.onend = () => {
-        if (mySession === speechSessionId) nextChunk();
-      };
-      u.onerror = () => {
-        if (mySession === speechSessionId) nextChunk();
-      };
-      window.speechSynthesis.speak(u);
-    }
-
-    window.speechSynthesis.cancel();
-    nextChunk();
-  }
-
-  function getSectionSpeechText(lesson, sectionKey) {
-    if (sectionKey === 'translation') {
-      const trKey = activeTranslator === 'all' ? 'taqi_usmani' : activeTranslator;
-      const trName = TRANSLATOR_NAMES[trKey] || 'اردو ترجمہ';
-      return `${trName} کا ترجمہ۔ ${lesson.translations[trKey]}۔ لفظی فرق۔ ${lesson.linguistic_nuance}`;
-    }
-    if (sectionKey === 'tafseer') {
-      return lesson.tafseers.map((t) => `${t.scholar}۔ ${t.text}`).join('۔ ');
-    }
-    if (sectionKey === 'pov' && lesson.modern_pov) {
-      return `منفرد اور عصری زاویہ۔ ${lesson.modern_pov.angle_title}۔ ${lesson.modern_pov.perspective}`;
-    }
-    if (sectionKey === 'flow') {
-      return `ربطِ آیات۔ پچھلی آیات سے تعلق۔ ${lesson.connection_flow.previous}۔ اگلی آیات کی طرف رخ۔ ${lesson.connection_flow.next}`;
-    }
-    if (sectionKey === 'related') {
-      return lesson.related.map((r) => `متعلقہ ${r.type}، ${r.ref}۔ ${r.translation}۔ ${r.context}`).join('۔ ');
-    }
-    if (sectionKey === 'action' && lesson.practical_lesson) {
-      return `آج کا عملی سبق۔ ${lesson.practical_lesson.title}۔ ${lesson.practical_lesson.action_ur}`;
-    }
-    return '';
-  }
-
-  function playSectionSpeech(sectionKey, btnEl) {
-    const lesson = appData.lessons[currentLessonIndex];
-    if (!lesson) return;
-    const wasSpeakingThis = btnEl && btnEl.classList.contains('speaking');
-    stopAllAudio();
-    if (wasSpeakingThis) return;
-
-    const labels = {
-      translation: '🔊 سن رہے ہیں: اردو ترجمہ اور لفظی فرق',
-      tafseer: '🔊 سن رہے ہیں: تفصیلی تقابلی تفسیر',
-      pov: '🔊 سن رہے ہیں: منفرد / عصری زاویہ',
-      flow: '🔊 سن رہے ہیں: ربطِ آیات',
-      related: '🔊 سن رہے ہیں: متعلقہ آیات اور احادیث',
-      action: '🔊 سن رہے ہیں: آج کا عملی سبق'
-    };
-    const text = getSectionSpeechText(lesson, sectionKey);
-    if (!text) return;
-    if (btnEl) btnEl.classList.add('speaking');
-    speakUrdu(text, labels[sectionKey] || '🔊 سن رہے ہیں...', () => {
-      clearSpeakingButtons();
-      setNowPlaying('');
-    });
-  }
-
-  // Audio Recitation Queue (EveryAyah Mishary Alafasy)
-  function playTilawat(onComplete) {
+  function playTilawat() {
     const lesson = appData.lessons[currentLessonIndex];
     const base = appData.app_meta.reciter_audio_base;
     audioQueue = lesson.ayats.map((a, idx) => ({ url: base + a.audio, idx }));
     isPlayingAudio = true;
     document.getElementById('playAudioBtn').textContent = '🔊 تلاوت جاری ہے...';
-    setNowPlaying(`🔊 تلاوت: ${lesson.surah_name_ur} (${lesson.ayat_range}) — مشاری العفاسی`);
-    playNextInQueue(onComplete);
+    document.getElementById('stopAudioBtn').style.display = 'inline-flex';
+    playNextInQueue();
   }
 
-  function playNextInQueue(onComplete) {
+  function playNextInQueue() {
     document.querySelectorAll('.ayah-block').forEach((el) => el.classList.remove('playing'));
     if (!isPlayingAudio || audioQueue.length === 0) {
-      isPlayingAudio = false;
-      document.getElementById('playAudioBtn').textContent = '▶ تلاوت سنیں';
-      if (onComplete) onComplete();
-      else setNowPlaying('');
+      stopAudio();
       return;
     }
     const next = audioQueue.shift();
     const block = document.getElementById(`ayah-block-${next.idx}`);
     if (block) block.classList.add('playing');
     audio.src = next.url;
-    audio.onended = () => playNextInQueue(onComplete);
+    audio.onended = playNextInQueue;
     audio.play().catch(() => {
       showToast('تلاوت چلانے کے لیے انٹرنیٹ کنکشن چیک کریں۔');
-      if (onComplete) onComplete();
-      else stopAllAudio();
-    });
-  }
-
-  // Master Full-Lesson Sequential Mode: Tilawat -> Tarjuma -> Tafseer -> Modern POV -> Rabt -> Practical Action
-  function playFullLesson() {
-    const lesson = appData.lessons[currentLessonIndex];
-    if (!lesson) return;
-    stopAllAudio();
-    const mySession = speechSessionId;
-    document.getElementById('playFullLessonBtn').textContent = '🎧 پورا سبق جاری ہے...';
-
-    fullPlaySequence = [
-      { key: 'translation', label: '🎧 (2/6) اردو ترجمہ اور لفظی فرق' },
-      { key: 'tafseer', label: '🎧 (3/6) تفصیلی تقابلی تفسیر' },
-      { key: 'pov', label: '🎧 (4/6) منفرد / عصری زاویہ (Modern POV)' },
-      { key: 'flow', label: '🎧 (5/6) ربطِ آیات' },
-      { key: 'action', label: '🎧 (6/6) آج کا عملی سبق' }
-    ];
-
-    function runNextStep() {
-      if (mySession !== speechSessionId) return;
-      if (fullPlaySequence.length === 0) {
-        stopAllAudio();
-        showToast('ماشاءاللہ! پورا سبق آڈیو مکمل ہو گیا۔');
-        return;
-      }
-      const step = fullPlaySequence.shift();
-      const text = getSectionSpeechText(lesson, step.key);
-      if (!text) {
-        runNextStep();
-        return;
-      }
-      speakUrdu(text, step.label, runNextStep);
-    }
-
-    setNowPlaying(`🎧 (1/6) تلاوت: ${lesson.surah_name_ur} (${lesson.ayat_range})`);
-    playTilawat(() => {
-      if (mySession === speechSessionId) runNextStep();
+      stopAudio();
     });
   }
 
@@ -366,7 +152,7 @@
     const todayIdx = getTodayLessonIndex();
     const q = drawerQuery.trim().toLowerCase();
 
-    let filtered = appData.lessons.filter((l) => {
+    const filtered = appData.lessons.filter((l) => {
       if (drawerMode === 'unread' && state.readLessons.includes(l.id)) return false;
       if (drawerMode === 'saved' && !state.bookmarks.includes(l.id)) return false;
       if (!q) return true;
@@ -425,7 +211,7 @@
           <span class="index-group-meta">${lesson.para_name_ur ? lesson.para_name_ur.split(' ')[0] + ' ' + (lesson.para_number || 1) : ''}</span>
         `;
         row.addEventListener('click', () => {
-          stopAllAudio();
+          stopAudio();
           currentLessonIndex = idx;
           renderLesson();
           updateCompactNav();
@@ -440,9 +226,6 @@
       container.appendChild(wrap);
     });
   }
-
-  function renderFilterBar() { renderIndexDrawer(); }
-  function renderLessonNav() { updateCompactNav(); renderIndexDrawer(); }
 
   function renderLesson() {
     const lesson = appData.lessons[currentLessonIndex];
@@ -677,8 +460,8 @@
     }
     saveState();
     renderStats();
-    renderFilterBar();
-    renderLessonNav();
+    renderIndexDrawer();
+    updateCompactNav();
     renderLesson();
   }
 
@@ -766,35 +549,12 @@
       applyFontScale();
     });
 
-    document.getElementById('speedBtn').addEventListener('click', () => {
-      const idx = SPEEDS.indexOf(state.speechRate || 1.0);
-      state.speechRate = SPEEDS[(idx + 1) % SPEEDS.length];
-      saveState();
-      applySpeedUI();
-      showToast(`آواز کی رفتار: ${state.speechRate}x`);
-    });
-
     document.getElementById('playAudioBtn').addEventListener('click', () => {
-      if (isPlayingAudio) stopAllAudio();
-      else {
-        stopAllAudio();
-        playTilawat();
-      }
+      if (isPlayingAudio) stopAudio();
+      else playTilawat();
     });
 
-    document.getElementById('playFullLessonBtn').addEventListener('click', () => {
-      if (isPlayingAudio || isPlayingTTS) stopAllAudio();
-      else playFullLesson();
-    });
-
-    document.getElementById('stopAudioBtn').addEventListener('click', stopAllAudio);
-    document.getElementById('stopNowPlayingBtn').addEventListener('click', stopAllAudio);
-
-    document.querySelectorAll('[data-speak]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        playSectionSpeech(btn.dataset.speak, btn);
-      });
-    });
+    document.getElementById('stopAudioBtn').addEventListener('click', stopAudio);
 
     document.getElementById('bookmarkBtn').addEventListener('click', () => {
       const lesson = appData.lessons[currentLessonIndex];
@@ -808,8 +568,7 @@
       }
       saveState();
       renderStats();
-      renderFilterBar();
-      renderLessonNav();
+      renderIndexDrawer();
       renderLesson();
     });
 
@@ -870,7 +629,7 @@
     });
 
     document.getElementById('jumpTodayBtn').addEventListener('click', () => {
-      stopAllAudio();
+      stopAudio();
       currentLessonIndex = getTodayLessonIndex();
       renderLesson();
       updateCompactNav();
@@ -879,7 +638,7 @@
 
     document.getElementById('prevLessonTopBtn').addEventListener('click', () => {
       if (currentLessonIndex > 0) {
-        stopAllAudio();
+        stopAudio();
         currentLessonIndex -= 1;
         renderLesson();
         updateCompactNav();
@@ -888,7 +647,7 @@
 
     document.getElementById('nextLessonTopBtn').addEventListener('click', () => {
       if (currentLessonIndex < appData.lessons.length - 1) {
-        stopAllAudio();
+        stopAudio();
         currentLessonIndex += 1;
         renderLesson();
         updateCompactNav();
@@ -897,10 +656,10 @@
 
     document.getElementById('nextLessonBtn').addEventListener('click', () => {
       if (currentLessonIndex < appData.lessons.length - 1) {
-        stopAllAudio();
+        stopAudio();
         currentLessonIndex += 1;
         renderLesson();
-        renderLessonNav();
+        updateCompactNav();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
@@ -909,7 +668,6 @@
   async function init() {
     applyTheme();
     applyFontScale();
-    applySpeedUI();
     bindEvents();
 
     if ('serviceWorker' in navigator) {
@@ -921,8 +679,8 @@
       appData = await res.json();
       currentLessonIndex = getTodayLessonIndex();
       renderStats();
-      renderFilterBar();
-      renderLessonNav();
+      updateCompactNav();
+      renderIndexDrawer();
       renderLesson();
     } catch {
       showToast('اسباق لوڈ کرنے میں مسئلہ آیا۔');
